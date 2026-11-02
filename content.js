@@ -1,3 +1,4 @@
+(() => {
 // 网页文章内容抓取：提取标题、来源/公众号、作者、发布时间、正文（转 Markdown）、原文链接。
 // 优先使用微信公众号专用选择器快速识别，其余平台通过通用提取（meta 标签 + 常见正文容器 + 文本长度启发式）识别。
 // 供侧边栏 AI 对话作为上下文使用。
@@ -436,3 +437,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
+})();

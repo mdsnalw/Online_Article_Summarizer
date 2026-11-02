@@ -317,7 +317,8 @@ async function loadContextState({ forceRefresh = false, silent = false } = {}) {
 
   liveContextData = resp.payload;
   liveContextKey = buildContextKey(resp.payload);
-  if (hasPinnedConversation) {
+  // 只有当前页面仍是历史对话原文章时才保留绑定；导航到另一篇文章自动解绑。
+  if (hasPinnedConversation && doesTabMatchContextUrl(tab.url || "", currentConversationMeta.contextUrl || contextData?.url || "")) {
     renderHistoryList();
     updateContextChip();
     return true;
@@ -411,7 +412,14 @@ function normalizeContextUrlForKey(value) {
   try {
     const parsed = new URL(text);
     parsed.hash = "";
-    return `${parsed.origin}${parsed.pathname}`;
+    // 微信公众号 /s?__biz=...&mid=... 和普通网页的查询参数都可能标识不同文章。
+    // 去掉常见跟踪参数，但必须保留有意义的文章 ID。
+    const ignored = /^(utm_|from$|scene$|subscene$|clicktime$|enterid$|chksm$|sessionid$)/i;
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (ignored.test(key)) parsed.searchParams.delete(key);
+    }
+    parsed.searchParams.sort();
+    return `${parsed.origin}${parsed.pathname}${parsed.search}`;
   } catch {
     return text;
   }
@@ -1596,8 +1604,7 @@ function doesTabMatchContextUrl(tabUrl, targetUrl) {
   const normalize = (value) => {
     try {
       const parsed = new URL(String(value || "").trim());
-      parsed.hash = "";
-      return `${parsed.origin}${parsed.pathname}`;
+      return normalizeContextUrlForKey(parsed.toString());
     } catch {
       return String(value || "").trim();
     }

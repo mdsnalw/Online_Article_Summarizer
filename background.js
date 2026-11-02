@@ -158,14 +158,30 @@ async function testAiConnection({ baseUrl, apiKey, model }) {
       })
     });
     if (!response.ok) {
-      let detail = "";
-      try { detail = (await response.text()).slice(0, 200); } catch {}
-      return { ok: false, error: `HTTP ${response.status}${detail ? `: ${detail}` : ""}` };
+      return { ok: false, error: await formatAiHttpError(response, baseUrl) };
     }
     return { ok: true };
   } catch (error) {
     return { ok: false, error: `网络错误：${error?.message || error}` };
   }
+}
+
+async function formatAiHttpError(response, baseUrl) {
+  let detail = "";
+  try { detail = (await response.text()).slice(0, 500); } catch {}
+  let parsed = null;
+  try { parsed = JSON.parse(detail); } catch {}
+
+  if (response.status === 403 && parsed?.code === "CSRF_INVALID") {
+    let endpoint = "";
+    try {
+      const url = new URL(`${String(baseUrl || "").trim().replace(/\/+$/, "")}/chat/completions`);
+      endpoint = `${url.origin}${url.pathname}`;
+    } catch {}
+    return `HTTP 403：服务器要求 CSRF 校验（${endpoint || "API 地址"}）。请确认 baseUrl 指向 OpenAI 兼容 API 根地址（通常以 /v1 结尾），不是网页/控制台地址；若它确实是 API 地址，请联系服务提供方检查该接口的 CSRF 配置。原始响应：${detail}`;
+  }
+
+  return `HTTP ${response.status}${detail ? `: ${detail}` : ""}`;
 }
 
 // ===== 设置读写 =====
@@ -339,7 +355,13 @@ function sameArticleUrl(urlA, urlB) {
     try {
       const parsed = new URL(String(value || ""));
       parsed.hash = "";
-      return `${parsed.origin}${parsed.pathname}`;
+      // 不丢弃识别文章所需的查询参数，尤其微信公众号 /s?mid=...。
+      const ignored = /^(utm_|from$|scene$|subscene$|clicktime$|enterid$|chksm$|sessionid$)/i;
+      for (const key of [...parsed.searchParams.keys()]) {
+        if (ignored.test(key)) parsed.searchParams.delete(key);
+      }
+      parsed.searchParams.sort();
+      return `${parsed.origin}${parsed.pathname}${parsed.search}`;
     } catch {
       return String(value || "").trim();
     }
@@ -469,9 +491,7 @@ async function streamChat({ provider, context, userPrompt, history, port, signal
   }
 
   if (!response.ok) {
-    let detail = "";
-    try { detail = (await response.text()).slice(0, 200); } catch {}
-    port.postMessage({ type: "error", error: `HTTP ${response.status}${detail ? `: ${detail}` : ""}` });
+    port.postMessage({ type: "error", error: await formatAiHttpError(response, baseUrl) });
     return;
   }
 
